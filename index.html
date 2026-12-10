@@ -13,7 +13,7 @@
     <link rel="manifest" href="manifest.json">
     <link rel="apple-touch-icon" href="icon-192.png">
     <title>My Chat</title>
-    <link rel="stylesheet" href="style.css?v23">
+    <link rel="stylesheet" href="style.css?v25">
 </head>
 <body>
 
@@ -91,6 +91,14 @@
             </div>
             <div class="hub-arrow">›</div>
         </div>
+        <div class="hub-card" onclick="openStorage()">
+            <div class="hub-ico">◫</div>
+            <div class="hub-body">
+                <div class="hub-title">存储空间</div>
+                <div id="storageInfo" class="hub-sub">点一下查看并清理</div>
+            </div>
+        </div>
+
         <div class="hub-card" onclick="showSettingsPanel('notify')">
             <div class="hub-icon">☾</div>
             <div class="hub-text">
@@ -443,9 +451,9 @@
 <script defer src="libs/prism-go.min.js"></script>
 <script defer src="libs/prism-rust.min.js"></script>
 <!-- 拆分后的脚本：顺序不能变 -->
-    <script src="js/01-core.js?v23"></script>
-    <script src="js/02-features.js?v23"></script>
-    <script src="js/03-chat.js?v23"></script>
-    <script src="js/04-moments.js?v23"></script>
+    <script src="js/01-core.js?v25"></script>
+    <script src="js/02-features.js?v25"></script>
+    <script src="js/03-chat.js?v25"></script>
+    <script src="js/04-moments.js?v25"></script>
 </body>
 </html>

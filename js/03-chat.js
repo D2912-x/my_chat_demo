@@ -53,22 +53,53 @@
         setTimeout(function () { storageWarningShown = false; }, 30000);
     }
 
+    // 分级瘦身：1 推理 2 图片/附件 3 裁剪旧消息
+    function slimSessions(mode, keep) {
+        let changed = 0;
+        sessions.forEach(function (x) {
+            const list = x.messages || [];
+            list.forEach(function (m) {
+                if (mode === 'reasoning' && m.reasoning) { delete m.reasoning; changed++; }
+                if (mode === 'images') {
+                    if (m.image) { delete m.image; changed++; }
+                    if (m.fileText) { delete m.fileText; changed++; }
+                    if (m.display && String(m.display).length > 3000) {
+                        m.display = String(m.display).slice(0, 3000);
+                        changed++;
+                    }
+                }
+            });
+            if (mode === 'trim' && list.length > (keep || 150)) {
+                x.messages = list.slice(-(keep || 150));
+                changed++;
+            }
+        });
+        return changed;
+    }
+
     function saveData() {
         let saved = false;
         try {
             DB.set('chat.sessions', sessions);
             saved = true;
         } catch (e) {
-            // 存储写满时先丢掉全部推理内容再试一次，优先保住聊天正文
-            sessions.forEach(function (x) {
-                (x.messages || []).forEach(function (m) { if (m.reasoning) delete m.reasoning; });
-            });
-            try {
-                DB.set('chat.sessions', sessions);
-                saved = true;
-            } catch (e2) {
-                warnStorageFailure(e2);
+            // 逐级压缩，尽量保住聊天正文
+            const steps = [
+                { mode: 'reasoning', tip: '推理记录' },
+                { mode: 'images', tip: '图片与附件' },
+                { mode: 'trim', tip: '较早的消息' }
+            ];
+            for (const st of steps) {
+                const n = slimSessions(st.mode, 150);
+                if (!n) continue;
+                try {
+                    DB.set('chat.sessions', sessions);
+                    saved = true;
+                    toast('存储将满，已自动清理' + st.tip);
+                    break;
+                } catch (e2) { /* 继续下一级 */ }
             }
+            if (!saved) warnStorageFailure(e);
         }
         try {
             localStorage.setItem('chat.cur', currentId);
@@ -76,6 +107,47 @@
             warnStorageFailure(e);
         }
         return saved;
+    }
+
+    function storageBytes() {
+        let total = 0;
+        try {
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                const v = localStorage.getItem(k) || '';
+                total += k.length + v.length;
+            }
+        } catch (e) { }
+        return total;
+    }
+
+    function storageText() {
+        const b = storageBytes();
+        const mb = (b / 1024 / 1024).toFixed(2);
+        let msgs = 0;
+        sessions.forEach(function (x) { msgs += (x.messages || []).length; });
+        return '已用 ' + mb + ' MB（约 5 MB 上限）· ' + sessions.length + ' 个对话 · ' + msgs + ' 条消息';
+    }
+
+    function renderStorageInfo() {
+        const el = document.getElementById('storageInfo');
+        if (el) el.textContent = storageText();
+    }
+
+    async function openStorage() {
+        renderStorageInfo();
+        const b = storageBytes();
+        const mb = (b / 1024 / 1024).toFixed(2);
+        const okAsk = await uiAsk('存储空间', '当前已用 ' + mb + ' MB（浏览器上限约 5 MB）。\n\n清理会依次删除：旧消息（保留最近 150 条/对话）、图片附件、推理记录。聊天正文尽量保留。\n\n继续吗？');
+        if (!okAsk) return;
+        let n = 0;
+        n += slimSessions('reasoning');
+        n += slimSessions('images');
+        n += slimSessions('trim', 150);
+        saveData();
+        renderChat();
+        renderStorageInfo();
+        uiTell('已清理', '处理了 ' + n + ' 处，现在 ' + storageText());
     }
 
     function getCurrent() { return sessions.find(s => s.id === currentId); }
@@ -209,8 +281,19 @@
             closeMyModal();
             const ok = await uiAsk('删除对话', '「' + (s ? s.name : '') + '」删除后无法恢复。');
             if (!ok) return;
+            const _before = storageBytes();
             sessions = sessions.filter(x => x.id !== targetId);
             if (currentId === targetId) currentId = sessions[0] ? sessions[0].id : null;
+            // 删完对比一次占用，告诉用户到底释放了多少
+            setTimeout(function () {
+                const _after = storageBytes();
+                const freed = Math.max(0, _before - _after);
+                if (freed > 0) toast('已释放 ' + (_after < 1024 * 1024
+                    ? Math.round(freed / 1024) + ' KB'
+                    : (freed / 1024 / 1024).toFixed(2) + ' MB'));
+                else toast('已删除（占用没有明显下降）');
+                renderStorageInfo();
+            }, 250);
         }
         saveData();
         if (!currentId) createSession(); else { renderSidebar(); renderChat(); }
@@ -244,6 +327,7 @@
             document.getElementById('uiModal').style.display = 'flex';
         } else {
             document.getElementById('settingsHub').style.display = 'flex';
+            if (typeof renderStorageInfo === 'function') renderStorageInfo();
         }
     }
 
